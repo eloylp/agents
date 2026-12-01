@@ -47,7 +47,7 @@ Under the hood, quickstart runs [`scripts/init-env.sh`](../scripts/init-env.sh),
 ```bash
 cd agents
 curl -fsSL https://raw.githubusercontent.com/eloylp/agents/main/scripts/init-env.sh | sh
-docker compose restart agents
+docker compose up -d --force-recreate agents
 ```
 
 For Claude subscription auth:
@@ -74,7 +74,7 @@ CODEX_AUTH_JSON_BASE64="$(base64 < ~/.codex/auth.json | tr -d '\n')"
 
 Copy that value into `.env`. Treat it like a password; it contains Codex session credentials. The daemon does not mount your home directory or any Codex volume into runner containers. It passes the base64 value through the runner environment and materializes `auth.json` only inside each ephemeral runner container.
 
-Important caveat: Codex may refresh and rotate the auth file during a run. Because runner containers are ephemeral, the refreshed `auth.json` is discarded when the run ends. If a later run reports that the refresh token was already used, run `codex login` again, regenerate `CODEX_AUTH_JSON_BASE64`, update `.env`, and restart the daemon. Concurrent Codex runs that share the same `CODEX_AUTH_JSON_BASE64` can also race on the same refresh chain; use `OPENAI_API_KEY` for API-billed automation when you need parallel Codex runs without ChatGPT-session refresh caveats.
+Important caveat: Codex may refresh and rotate the auth file during a run. Because runner containers are ephemeral, the refreshed `auth.json` is discarded when the run ends. If a later run reports that the refresh token was already used, run `codex login` again, regenerate `CODEX_AUTH_JSON_BASE64`, update `.env`, and recreate the daemon container as above. Concurrent Codex runs that share the same `CODEX_AUTH_JSON_BASE64` can also race on the same refresh chain; use `OPENAI_API_KEY` for API-billed automation when you need parallel Codex runs without ChatGPT-session refresh caveats.
 
 Then open `http://localhost:8080/`, bootstrap the first admin user, and use Config -> Runtime / Backends diagnostics to verify the runner image, credentials, and backend readiness. Fleet configuration (workspaces, agents, prompts, skills, repos, bindings, webhooks) lives in the dashboard.
 
@@ -134,6 +134,7 @@ The `agents-data` volume is the only piece of state worth backing up regularly. 
 
 ## Next steps
 
+- [Troubleshooting](troubleshooting.md), what to check when setup, delivery, or a run fails.
 - [Mental model](mental-model.md), how the daemon composes prompts and what an agent must return. Read this before writing your first prompt.
 - [Configuration](configuration.md), full schema (workspaces, prompts, skills, agents, repos, backends, guardrails).
 - [Web dashboard](ui.md), the management UI you will spend most of your time in.
