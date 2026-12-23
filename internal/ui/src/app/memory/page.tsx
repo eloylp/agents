@@ -53,6 +53,7 @@ export default function MemoryPage() {
         } catch { /* ignore */ }
       },
       onError: () => setStreaming(false),
+      onClose: () => setStreaming(false),
     })
     return () => stream.close()
   }, [selected, workspace]) // eslint-disable-line react-hooks/exhaustive-deps

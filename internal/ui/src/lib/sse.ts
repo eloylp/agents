@@ -7,6 +7,7 @@ interface AuthenticatedSSEHandlers {
   onMessage?: (data: string) => void
   onEvent?: (event: string, data: string) => void
   onError?: (error: Error) => void
+  onClose?: () => void
 }
 
 interface AuthenticatedSSEConnection {
@@ -48,7 +49,9 @@ async function readSSE(
       buffer = parts.pop() ?? ''
       for (const part of parts) dispatchSSEBlock(part, handlers)
     }
-    if (buffer.trim() !== '') dispatchSSEBlock(buffer, handlers)
+    // An event is complete only after its blank-line delimiter. A clean
+    // transport EOF must not turn a truncated frame into a delivered event.
+    if (!signal.aborted) handlers.onClose?.()
   } catch (error) {
     if (signal.aborted) return
     handlers.onError?.(error instanceof Error ? error : new Error(String(error)))

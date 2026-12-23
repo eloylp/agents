@@ -413,6 +413,7 @@ function TracesContent() {
         } catch { /* ignore */ }
       },
       onError: () => setStreaming(false),
+      onClose: () => setStreaming(false),
     })
     return () => stream.close()
   }, [workspace, limit, offset])
