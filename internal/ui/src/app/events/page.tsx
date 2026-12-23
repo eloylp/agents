@@ -168,6 +168,7 @@ export default function EventsPage() {
         } catch { /* ignore */ }
       },
       onError: () => setStreaming(false),
+      onClose: () => setStreaming(false),
     })
     return () => stream.close()
   }, [workspace])

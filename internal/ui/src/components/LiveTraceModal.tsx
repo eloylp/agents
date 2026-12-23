@@ -40,6 +40,7 @@ export default function LiveTraceModal({ span, onClose }: { span: LiveTraceSpan;
         if (event === 'end') setStatus('ended')
       },
       onError: () => setStatus('error'),
+      onClose: () => setStatus(current => current === 'ended' ? 'ended' : 'error'),
     })
     return () => stream.close()
   }, [span.id])
