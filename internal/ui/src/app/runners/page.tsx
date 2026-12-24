@@ -70,6 +70,7 @@ const statusStyle: Record<string, { bg: string; text: string; border: string }> 
 }
 
 const POLL_MS = 2000
+const POLL_REQUEST_TIMEOUT_MS = 30_000
 const HIGHLIGHT_MS = 4000
 
 function isRunnerExecution(row: RunnerRow) {
@@ -124,43 +125,81 @@ function RunnersInner() {
   const notifiedFailures = useRef<Set<string>>(new Set())
   const failureToastReady = useRef(false)
 
-  const load = async () => {
-    try {
-      const url = apiRoutes.runners.list({ workspace, limit, offset, status })
-      const res = await fetch(url, { cache: 'no-store' })
-      if (!res.ok) throw new Error(`status ${res.status}`)
-      const data: ListResponse = await res.json()
-      const nextRows = data.runners ?? []
-      setTotal(data.total ?? nextRows.length)
-      const newTimeout = observeRunnerTimeouts(nextRows, timeoutTracker.current)
-      if (newTimeout) setTimeoutToast(newTimeout)
-      let newFailure: RunnerRow | null = null
-      nextRows.forEach(r => {
-        if (r.status !== 'error') return
-        const key = `${r.id}:${r.span_id || ''}`
-        if (notifiedFailures.current.has(key)) return
-        notifiedFailures.current.add(key)
-        if (failureToastReady.current && !newFailure) newFailure = r
-      })
-      if (newFailure) setFailureToast(newFailure)
-      failureToastReady.current = true
-      setRows(nextRows)
-      setError(null)
-    } catch (e) {
-      setError((e as Error).message)
-    } finally {
-      setLoading(false)
-    }
-  }
+  const refreshRef = useRef<() => Promise<void>>(async () => {})
 
   useEffect(() => {
+    let active = true
+    let inFlight: AbortController | null = null
+    setRows([])
+    setTotal(0)
+    setError(null)
+    setLoading(true)
+    setTimeoutToast(null)
+    setFailureToast(null)
     timeoutTracker.current = newRunnerTimeoutTracker()
     notifiedFailures.current = new Set()
     failureToastReady.current = false
-    load()
-    const id = window.setInterval(load, POLL_MS)
-    return () => window.clearInterval(id)
-  }, [status, workspace, limit, offset]) // eslint-disable-line react-hooks/exhaustive-deps
+
+    const load = async (force = false) => {
+      // Polls should wait for a slow response rather than repeatedly abort it.
+      // A refresh following a mutation supersedes any pre-mutation request.
+      if (!active || (inFlight && !force)) return
+      inFlight?.abort()
+      const controller = new AbortController()
+      inFlight = controller
+      const isCurrent = () => active && inFlight === controller
+      // A transport that never settles must not block all future polls.
+      const timeout = window.setTimeout(() => {
+        if (!isCurrent()) return
+        inFlight = null
+        controller.abort()
+        setError('request timed out')
+        setLoading(false)
+      }, POLL_REQUEST_TIMEOUT_MS)
+      controller.signal.addEventListener('abort', () => window.clearTimeout(timeout), { once: true })
+      try {
+        const url = apiRoutes.runners.list({ workspace, limit, offset, status })
+        const res = await fetch(url, { cache: 'no-store', signal: controller.signal })
+        if (!res.ok) throw new Error(`status ${res.status}`)
+        const data: ListResponse = await res.json()
+        if (!isCurrent()) return
+        const nextRows = data.runners ?? []
+        setTotal(data.total ?? nextRows.length)
+        const newTimeout = observeRunnerTimeouts(nextRows, timeoutTracker.current)
+        if (newTimeout) setTimeoutToast(newTimeout)
+        let newFailure: RunnerRow | null = null
+        nextRows.forEach(r => {
+          if (r.status !== 'error') return
+          const key = `${r.id}:${r.span_id || ''}`
+          if (notifiedFailures.current.has(key)) return
+          notifiedFailures.current.add(key)
+          if (failureToastReady.current && !newFailure) newFailure = r
+        })
+        if (newFailure) setFailureToast(newFailure)
+        failureToastReady.current = true
+        setRows(nextRows)
+        setError(null)
+      } catch (e) {
+        if (isCurrent()) setError((e as Error).message)
+      } finally {
+        window.clearTimeout(timeout)
+        if (isCurrent()) {
+          inFlight = null
+          setLoading(false)
+        }
+      }
+    }
+
+    refreshRef.current = () => load(true)
+    void load()
+    const id = window.setInterval(() => void load(), POLL_MS)
+    return () => {
+      active = false
+      window.clearInterval(id)
+      inFlight?.abort()
+      refreshRef.current = async () => {}
+    }
+  }, [status, workspace, limit, offset])
 
   useEffect(() => {
     setOffset(0)
@@ -211,7 +250,7 @@ function RunnersInner() {
         const body = await res.text()
         setDialog({ kind: 'error', title: 'Delete failed', message: body || `HTTP ${res.status}` })
       }
-      await load()
+      await refreshRef.current()
     } finally {
       setPendingId(null)
     }
@@ -226,7 +265,7 @@ function RunnersInner() {
         const body = await res.text()
         setDialog({ kind: 'error', title: 'Retry failed', message: body || `HTTP ${res.status}` })
       }
-      await load()
+      await refreshRef.current()
     } finally {
       setPendingId(null)
     }
